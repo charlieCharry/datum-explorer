@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Datum explorer: geocentric vs local</title>
+<meta name="claude:search" content="Interactive 3D teaching tool on a dark starry background: the real EGM96 geoid, vertically exaggerated, inside a transparent yellow reference ellipsoid whose center can be dragged. Moving the ellipsoid from Earth's center toward a region turns a modern geocentric datum (WGS 1984, NAD 1983, MAGNA-SIRGAS 2018, ETRS 1989) into a historic local one (NAD 1927, Bogotá 1975, ED 1950, Tokyo) and lists the geographic and projected coordinate systems. Sliders control exaggeration, transparency, fit and height palettes and the contact line.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#fff;--soft:rgba(220,228,255,.72);--gold:#ffc83d;--teal:#2de1c2;--red:#ff4d6d;--panel:rgba(12,15,38,.78);--line:rgba(255,255,255,.12)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;color:var(--ink);font:16px/1.5 "Nunito Sans",system-ui,sans-serif;background:radial-gradient(ellipse at 40% 45%,#141a3d 0%,#080a1c 55%,#030409 100%);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) 410px;height:100vh}
+.stage{position:relative;display:flex;flex-direction:column}
+.top{display:flex;align-items:baseline;gap:16px;padding:20px 28px 0;flex-wrap:wrap}
+.top h1{margin:0;font-size:40px;line-height:1.05;font-weight:800}
+.top p{margin:0;color:var(--soft)}
+#view{position:relative;flex:1;min-height:320px}
+#view canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.tag{position:absolute;pointer-events:none;font-size:13px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;transform:translate(14px,-50%)}
+#tagC{background:var(--gold);color:#1b1a4b}
+#tagG{background:var(--teal);color:#06303a}
+.hint{position:absolute;left:28px;top:10px;font-size:14px;color:var(--soft);pointer-events:none}
+.hint b{color:var(--gold)}
+.note{position:absolute;right:18px;bottom:8px;font-size:13px;color:rgba(255,255,255,.5);pointer-events:none}
+.rows{padding:8px 28px 18px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.row > span{width:118px;font-size:13px;font-weight:800;color:var(--soft)}
+.row button{border:1px solid var(--line);background:rgba(255,255,255,.06);border-radius:999px;padding:8px 14px;min-height:42px;font-size:14px;font-weight:600;transition:background .2s}
+.row button:hover{background:rgba(255,255,255,.15)}
+.row button.on{background:var(--gold);color:#1b1a4b;border-color:var(--gold)}
+.row.geo button.on{background:var(--teal);color:#06303a;border-color:var(--teal)}
+.row .tool{margin-left:auto}
+.row .tool.on{background:#fff;color:#111;border-color:#fff}
+</style>
+<div class="app">
+<section class="stage">
+  <div class="top"><h1>Datum</h1><p>Where is the center of the ellipsoid?</p></div>
+  <div id="view">
+    <div class="hint">Drag the <b>yellow dot</b> to move the datum · drag elsewhere to turn the Earth · wheel to zoom</div>
+    <div class="tag" id="tagG">Earth's center of mass</div>
+    <div class="tag" id="tagC">Datum origin</div>
+    <div class="note" id="note">EGM96 geoid · heights exaggerated ×14,000</div>
+  </div>
+  <div class="rows">
+    <div class="row geo" id="rowGeo"><span>Geocentric · modern</span></div>
+    <div class="row" id="rowLoc"><span>Local · historic</span></div>
+  </div>
+</section>
+
+<style>
+aside{background:var(--panel);backdrop-filter:blur(12px);border-left:1px solid var(--line);padding:22px 24px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:18px}
+.pill{display:inline-block;font-size:13px;font-weight:800;padding:3px 11px;border-radius:999px}
+.pill.geo{background:var(--teal);color:#06303a}.pill.loc{background:var(--gold);color:#1b1a4b}.pill.cus{background:rgba(255,255,255,.2)}
+#dName{font-size:30px;font-weight:800;line-height:1.1;margin:8px 0 4px}
+#dDesc{color:var(--soft);margin:0;font-size:15px}
+#dNext{margin-top:8px}
+#dNext button{border:1px solid var(--teal);background:transparent;color:var(--teal);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700}
+.params{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;font-size:14px;margin:0}
+.params dt{color:var(--soft)}.params dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+h2{font-size:14px;font-weight:800;margin:0 0 8px;color:var(--soft)}
+.g{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.04)}
+.g b{font-size:16px}.g span{color:var(--soft);font-size:13px}
+.g ul{margin:6px 0 0;padding-left:18px;font-size:13px}
+.g li::marker{content:"→  ";color:var(--gold)}
+.fit{display:flex;flex-direction:column;gap:6px}
+.f{display:grid;grid-template-columns:110px minmax(0,1fr) 50px;gap:10px;align-items:center;font-size:13px}
+.f i{display:block;height:9px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden}
+.f i s{display:block;height:100%;border-radius:5px;background:var(--teal);transition:width .15s}
+.f em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;color:var(--soft)}
+.f.hi{font-weight:800}.f.hi em{color:#fff}
+.ctl{display:flex;flex-direction:column;gap:10px;border:1px solid var(--line);border-radius:14px;padding:14px;background:rgba(255,255,255,.03)}
+.ctl label{display:grid;grid-template-columns:132px minmax(0,1fr) 52px;gap:10px;align-items:center;font-size:13px}
+.ctl output{text-align:right;color:var(--soft);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--gold);height:28px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:8px 4px;font-size:13px;font-weight:700;min-height:40px}
+.seg button.on{background:var(--gold);color:#1b1a4b}
+.chk{display:flex!important;gap:10px;align-items:center}
+.chk input{width:20px;height:20px;accent-color:var(--gold)}
+.legend{font-size:12px;color:var(--soft)}
+.legend i{display:block;height:9px;border-radius:5px;margin:4px 0 2px}
+.legend div{display:flex;justify-content:space-between}
+#legFit i{background:linear-gradient(90deg,#20e08a,#ffd23d,#ff3b5c)}
+#legH i{background:linear-gradient(90deg,#1e3fbf,#3fb6ff,#f2f5ff,#ffb13d,#d8262f)}
+@media(max-width:900px){body{overflow:auto}.app{grid-template-columns:1fr;height:auto}#view{height:62vh}aside{border-left:0}.row > span{width:100%}}
+</style>
+<aside>
+  <div>
+    <span class="pill geo" id="dPill">Geocentric datum</span>
+    <div id="dName">WGS 1984</div>
+    <p id="dDesc"></p>
+    <div id="dNext"></div>
+  </div>
+  <dl class="params" id="dParams"></dl>
+
+  <div class="ctl">
+    <h2 style="margin:0">View</h2>
+    <div class="seg" id="mode"><button data-m="0">Earth</button><button data-m="1" class="on">Fit</button><button data-m="2">Height</button></div>
+    <label class="chk"><input type="checkbox" id="onEll"> Paint the palette on the ellipsoid only</label>
+    <label>Vertical exaggeration<input type="range" id="sE" min="0" max="40000" step="500" value="14000"><output id="oE"></output></label>
+    <label>Geoid opacity<input type="range" id="sG" min="0" max="100" value="100"><output id="oG"></output></label>
+    <label>Ellipsoid opacity<input type="range" id="sY" min="0" max="100" value="30"><output id="oY"></output></label>
+    <label>Palette strength<input type="range" id="sP" min="0" max="100" value="80"><output id="oP"></output></label>
+    <label>Contact line<input type="range" id="sL" min="0" max="10" step="0.5" value="3"><output id="oL"></output></label>
+    <label>Ellipsoid outline<input type="range" id="sO" min="1" max="10" step="0.5" value="4"><output id="oO"></output></label>
+    <div class="legend" id="legFit"><i></i><div><span>0 m · touching</span><span>≥ 60 m apart</span></div></div>
+    <div class="legend" id="legH" hidden><i></i><div><span>−100 m geoid below</span><span>0</span><span>geoid above +100 m</span></div></div>
+  </div>
+
+  <div><h2>Geoid–ellipsoid separation (real RMS)</h2><div class="fit" id="fit"></div></div>
+  <div><h2 id="gTitle">Coordinate systems on this datum</h2><div id="dGcs"></div></div>
+</aside>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+{
+const D2R = Math.PI / 180, A = 6378137, K = 0.965; // K: lightly exaggerated flattening for the look
+const dirOf = (lon, lat) => new THREE.Vector3(Math.cos(lat * D2R) * Math.sin(lon * D2R), Math.sin(lat * D2R), Math.cos(lat * D2R) * Math.cos(lon * D2R));
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+
+// ---------------- EGM96 geoid heights, 1° grid (decimeters, rows 90..-90, cols -180..179) ----------------
+const GW = 360, GH = 181;
+const NG = Int16Array.from((await (await fetch('geoid.json')).json()).flat());
+function geoidN(lon, lat) {
+  const x = ((lon + 180) % 360 + 360) % 360, y = Math.min(180, Math.max(0, 90 - lat));
+  const i0 = Math.floor(x), j0 = Math.min(179, Math.floor(y)), fx = x - i0, fy = y - j0, i1 = (i0 + 1) % 360;
+  const g = (i, j) => NG[j * GW + i] / 10;
+  return (g(i0, j0) * (1 - fx) + g(i1, j0) * fx) * (1 - fy) + (g(i0, j0 + 1) * (1 - fx) + g(i1, j0 + 1) * fx) * fy;
+}
+const hData = new Uint16Array(GW * GH);
+for (let k = 0; k < GW * GH; k++) hData[k] = THREE.DataUtils.toHalfFloat(NG[k] / 10);
+const nTex = new THREE.DataTexture(hData, GW, GH, THREE.RedFormat, THREE.HalfFloatType);
+nTex.wrapS = THREE.RepeatWrapping; nTex.magFilter = nTex.minFilter = THREE.LinearFilter; nTex.needsUpdate = true;
+
+// ---------------- datums ----------------
+const GEO = [
+  { id: 'wgs', name: 'WGS 1984', short: 'WGS 1984', lon: -30, lat: 15, region: 'Whole Earth',
+    desc: 'The global datum behind GPS. Its center is Earth\'s center of mass and its frame follows no single tectonic plate.',
+    ell: 'WGS 1984', f: '298.257223563', epsg: '4326', frame: 'Global, aligned with ITRF',
+    gcs: [['WGS 1984', 'EPSG 4326', ['WGS 1984 / UTM zone 18N (32618)', 'WGS 1984 / Web Mercator (3857)']]] },
+  { id: 'nad83', name: 'NAD 1983 (2011)', short: 'NAD 1983', lon: -98, lat: 40, region: 'North America',
+    desc: 'Geocentric, but its frame is fixed to the North American plate, so US coordinates do not drift. Today it sits about 1–2 m from WGS 1984.',
+    ell: 'GRS 1980', f: '298.257222101', epsg: '6318', frame: 'Fixed to the North American plate',
+    gcs: [['NAD 1983 (2011)', 'EPSG 6318', ['NAD83(2011) / UTM zone 14N (6343)', 'NAD83(2011) State Plane zones']]] },
+  { id: 'magna', name: 'MAGNA-SIRGAS 2018', short: 'MAGNA-SIRGAS 2018', lon: -74, lat: 4.6, region: 'Colombia',
+    desc: 'Colombia\'s official datum: ITRF2014 at epoch 2018.0, carried by IGAC\'s national GNSS network and the VEMOS velocity model for the South American plate.',
+    ell: 'GRS 1980', f: '298.257222101', epsg: '20046', frame: 'ITRF2014 @ 2018.0 (SIRGAS)',
+    gcs: [['MAGNA-SIRGAS 2018', 'EPSG 20046', ['MAGNA-SIRGAS 2018 / Origen-Nacional, CTM12 (9377)']], ['MAGNA-SIRGAS (original)', 'EPSG 4686 · ITRF94 @ 1995.4', ['MAGNA-SIRGAS / Colombia Bogotá zone (3116)']]] },
+  { id: 'etrs', name: 'ETRS 1989', short: 'ETRS 1989', lon: 12, lat: 50, region: 'Europe',
+    desc: 'Geocentric, fixed to the stable part of the Eurasian plate. It drifts from WGS 1984 by about 2.5 cm a year.',
+    ell: 'GRS 1980', f: '298.257222101', epsg: '4258', frame: 'Fixed to the Eurasian plate',
+    gcs: [['ETRS 1989', 'EPSG 4258', ['ETRS89 / UTM zone 31N (25831)', 'ETRS89 / LAEA Europe (3035)']]] },
+  { id: 'jgd', name: 'JGD 2011', short: 'JGD 2011', lon: 138, lat: 36, region: 'Japan',
+    desc: 'Japan\'s datum, re-computed after the 2011 Tōhoku earthquake moved the country by several meters.',
+    ell: 'GRS 1980', f: '298.257222101', epsg: '6668', frame: 'ITRF2008, post-2011 update',
+    gcs: [['JGD 2011', 'EPSG 6668', ['JGD2011 / Japan Plane Rectangular CS IX (6677)']]] },
+  { id: 'gda', name: 'GDA 2020', short: 'GDA 2020', lon: 134, lat: -25, region: 'Australia',
+    desc: 'Australia moves about 7 cm a year to the northeast, so GDA 1994 was replaced by GDA 2020 (ITRF2014 @ 2020.0), a 1.8 m jump.',
+    ell: 'GRS 1980', f: '298.257222101', epsg: '7844', frame: 'ITRF2014 @ 2020.0',
+    gcs: [['GDA 2020', 'EPSG 7844', ['GDA2020 / MGA zone 55 (7855)']]] },
+];
+const LOCAL = [
+  { id: 'nad27', name: 'NAD 1927', short: 'NAD 1927', lon: -98, lat: 40, cap: 20, region: 'North America', next: 'nad83',
+    desc: 'Ellipsoid placed to hug North America, with its origin at Meades Ranch, Kansas.',
+    ell: 'Clarke 1866', f: '294.9786982', epsg: '4267', dxyz: '−8, 160, 176',
+    gcs: [['NAD 1927', 'EPSG 4267', ['NAD27 / UTM zone 14N (26714)', 'NAD27 State Plane zones']]] },
+  { id: 'bog', name: 'Bogotá 1975', short: 'Bogotá 1975', lon: -74, lat: 4.6, cap: 9, region: 'Colombia', next: 'magna',
+    desc: 'Colombia\'s classic local datum, with its origin at the Bogotá Astronomical Observatory.',
+    ell: 'International 1924', f: '297.0', epsg: '4218', dxyz: '307, 304, −318',
+    gcs: [['Bogotá 1975', 'EPSG 4218', ['Bogotá 1975 / Colombia Bogotá zone (21897)']]] },
+  { id: 'ed50', name: 'ED 1950', short: 'ED 1950', lon: 12, lat: 50, cap: 15, region: 'Europe', next: 'etrs',
+    desc: 'European Datum 1950, adjusted to the post-war networks of Western Europe.',
+    ell: 'International 1924', f: '297.0', epsg: '4230', dxyz: '−87, −98, −121',
+    gcs: [['ED 1950', 'EPSG 4230', ['ED50 / UTM zone 31N (23031)']]] },
+  { id: 'tokyo', name: 'Tokyo', short: 'Tokyo', lon: 138, lat: 36, cap: 9, region: 'Japan', next: 'jgd',
+    desc: 'Japan\'s historic datum, fitted to the Japanese islands.',
+    ell: 'Bessel 1841', f: '299.1528128', epsg: '4301', dxyz: '−148, 507, 685',
+    gcs: [['Tokyo', 'EPSG 4301', ['Tokyo / Japan Plane Rectangular CS IX (30169)']]] },
+  { id: 'agd66', name: 'AGD 1966', short: 'AGD 1966', lon: 134, lat: -25, cap: 18, region: 'Australia', next: 'gda',
+    desc: 'Australian Geodetic Datum 1966, fitted to the Australian continent.',
+    ell: 'Australian National', f: '298.25', epsg: '4202', dxyz: '−133, −48, 148',
+    gcs: [['AGD 1966', 'EPSG 4202', ['AGD66 / AMG zone 55 (20255)']]] },
+];
+const ALL = [...GEO, ...LOCAL];
+const byId = id => ALL.find(d => d.id === id);
+
+// best center shift (meters) so that the shifted ellipsoid follows EGM96 over each region: least squares N ≈ c·d
+function solve3(M, b) {
+  const det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const D = det(M); return [0, 1, 2].map(k => det(M.map((r, i) => r.map((v, j) => j === k ? b[i] : v))) / D);
+}
+for (const L of LOCAL) {
+  const n = dirOf(L.lon, L.lat), M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0];
+  for (let lat = -89; lat <= 89; lat += 1) for (let lon = -180; lon < 180; lon += 1) {
+    const d = dirOf(lon, lat); if (d.dot(n) < Math.cos(L.cap * D2R)) continue;
+    const v = [d.x, d.y, d.z], N = geoidN(lon, lat);
+    for (let i = 0; i < 3; i++) { b[i] += v[i] * N; for (let j = 0; j < 3; j++) M[i][j] += v[i] * v[j]; }
+  }
+  L.cm = new THREE.Vector3(...solve3(M, b));
+}
+
+// ---------------- renderer & scene ----------------
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+
+// stars
+{
+  const n = 2200, p = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < n; i++) {
+    const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, r = 40, q = Math.sqrt(1 - u * u);
+    p.set([r * q * Math.cos(t), r * u, r * q * Math.sin(t)], 3 * i);
+    const b = 0.35 + 0.65 * rnd() ** 3, w = rnd(); col.set([b * (0.8 + 0.2 * w), b * 0.88, b], 3 * i);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: .9, depthWrite: false })));
+}
+
+// shared uniforms
+const U = {
+  tex: { value: new THREE.TextureLoader().load('earth.jpg', t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }) },
+  nTex: { value: nTex }, c: { value: new THREE.Vector3() }, K: { value: K }, ea: { value: 14000 / A }, mpu: { value: A / 14000 },
+  mode: { value: 1 }, onEll: { value: 0 }, pal: { value: .8 }, gOp: { value: 1 }, yOp: { value: .3 }, line: { value: 3 }, rimW: { value: 4 },
+};
+const GLSL_COMMON = `
+  uniform sampler2D tex, nTex; uniform vec3 c; uniform float K, ea, mpu, mode, onEll, pal, gOp, yOp, line, rimW;
+  float rayEll(vec3 d, vec3 cc){ vec3 s=vec3(d.x,d.y/K,d.z), q=vec3(cc.x,cc.y/K,cc.z); float a=dot(s,s), b=-2.*dot(s,q), k=dot(q,q)-1.;
+    return (-b+sqrt(max(0.,b*b-4.*a*k)))/(2.*a); }
+  float geoN(vec3 d){ float lon=atan(d.x,d.z), lat=asin(clamp(d.y,-1.,1.));
+    return texture2D(nTex, vec2(lon/6.2831853+.5+.5/360., (1.5707963-lat)/3.1415927*(180./181.)+.5/181.)).r; }
+  vec3 fitCol(float m){ m=clamp(m/60.,0.,1.); return m<.5?mix(vec3(.13,.88,.54),vec3(1.,.82,.24),m*2.):mix(vec3(1.,.82,.24),vec3(1.,.23,.36),m*2.-1.); }
+  vec3 hCol(float h){ float t=clamp(h/100.,-1.,1.);
+    return t<0.? (t<-.5? mix(vec3(.12,.25,.75),vec3(.25,.71,1.),(t+1.)*2.) : mix(vec3(.25,.71,1.),vec3(.95,.96,1.),(t+.5)*2.))
+               : (t<.5? mix(vec3(.95,.96,1.),vec3(1.,.69,.24),t*2.) : mix(vec3(1.,.69,.24),vec3(.85,.15,.18),(t-.5)*2.)); }
+  float contact(float h){ float w=fwidth(h); return line<=0.?0.:1.-smoothstep(line*.5*w, (line*.5+1.)*w, abs(h)); }
+`;
+
+// geoid mesh
+const NX = 256, NY = 128, nV = (NX + 1) * (NY + 1);
+const P = new Float32Array(nV * 3), UV = new Float32Array(nV * 2), DIR = new Float32Array(nV * 3), BASE = new Float32Array(nV), NV = new Float32Array(nV);
+const samples = [];
+const base0 = d => 1 / Math.hypot(d.x, d.y / K, d.z);
+for (let j = 0, k = 0; j <= NY; j++) for (let i = 0; i <= NX; i++, k++) {
+  const lon = -180 + 360 * i / NX, lat = 90 - 180 * j / NY, d = dirOf(lon, lat);
+  DIR.set([d.x, d.y, d.z], 3 * k); BASE[k] = base0(d); NV[k] = geoidN(lon, lat);
+  UV[2 * k] = (lon + 180) / 360; UV[2 * k + 1] = (lat + 90) / 180;
+}
+for (let lat = -88; lat <= 88; lat += 2) for (let lon = -180; lon < 180; lon += 2) samples.push({ d: dirOf(lon, lat), N: geoidN(lon, lat), w: Math.cos(lat * D2R) });
+const idx = [];
+for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, b = a + 1, c = a + NX + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+const gg = new THREE.BufferGeometry();
+gg.setAttribute('position', new THREE.BufferAttribute(P, 3));
+gg.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
+gg.setAttribute('dir', new THREE.BufferAttribute(DIR, 3));
+gg.setAttribute('nH', new THREE.BufferAttribute(NV, 1));
+gg.setIndex(idx);
+function buildGeoid(E) {
+  const s = E / A;
+  for (let k = 0; k < nV; k++) { const r = BASE[k] + s * NV[k]; P[3 * k] = DIR[3 * k] * r; P[3 * k + 1] = DIR[3 * k + 1] * r; P[3 * k + 2] = DIR[3 * k + 2] * r; }
+  gg.attributes.position.needsUpdate = true; gg.computeVertexNormals(); gg.computeBoundingSphere();
+}
+const geoidMat = new THREE.ShaderMaterial({
+  uniforms: U, transparent: true,
+  vertexShader: `attribute vec3 dir; attribute float nH; varying vec3 vD; varying float vN; varying vec2 vUv; varying vec3 vNo; varying vec3 vW;
+    void main(){ vD=dir; vN=nH; vUv=uv; vNo=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+  fragmentShader: GLSL_COMMON + `varying vec3 vD; varying float vN; varying vec2 vUv; varying vec3 vNo; varying vec3 vW;
+    void main(){
+      float rg=rayEll(vD,vec3(0.))+ea*vN;                // geoid radius
+      float h=(rg-rayEll(vD,c))*mpu;                      // geoid above (+) / below (−) the datum ellipsoid, real meters
+      vec3 col=texture2D(tex,vUv).rgb;
+      float p = onEll>.5 ? 0. : pal;
+      if(mode>.5&&mode<1.5) col=mix(col,fitCol(abs(h)),p);
+      if(mode>1.5) col=mix(col,hCol(h),p);
+      vec3 L=normalize(vec3(-.4,.6,.7)), n=normalize(vNo), V=normalize(cameraPosition-vW);
+      col*= .42+.7*max(dot(n,L),0.);
+      col+= vec3(.45,.7,1.)*pow(1.-max(dot(n,V),0.),3.)*.3;
+      col=mix(col,vec3(1.,.8,.2),contact(h));
+      gl_FragColor=vec4(col,gOp);
+      #include <colorspace_fragment>
+    }`
+});
+const geoid = new THREE.Mesh(gg, geoidMat); geoid.renderOrder = 1; scene.add(geoid);
+
+// ellipsoid: translucent shell, palette option, thick rim and contact line
+const ell = new THREE.Group(); scene.add(ell);
+const ellMat = new THREE.ShaderMaterial({
+  uniforms: U, transparent: true, depthWrite: false,
+  vertexShader: `varying vec3 vNo; varying vec3 vW; void main(){ vNo=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+  fragmentShader: GLSL_COMMON + `varying vec3 vNo; varying vec3 vW;
+    void main(){
+      vec3 d=normalize(vW);
+      float rg=rayEll(d,vec3(0.))+ea*geoN(d);
+      float h=(rg-length(vW))*mpu;
+      float f=1.-abs(dot(normalize(vNo),normalize(cameraPosition-vW)));
+      float rim=pow(f, 11.-rimW);
+      vec3 col=vec3(1.,.78,.24); float a=yOp*.55;
+      if(onEll>.5&&mode>.5){ vec3 pc= mode<1.5? fitCol(abs(h)) : hCol(h); col=mix(col,pc,pal); a=max(a, pal*.9*max(yOp,.25)); }
+      float cl=contact(h);
+      col=mix(col,vec3(1.,.8,.2),max(rim,cl)); a=max(a,max(rim*.95,cl));
+      gl_FragColor=vec4(col,a);
+      #include <colorspace_fragment>
+    }`
+});
+const ellMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 160, 96), ellMat); ellMesh.renderOrder = 2;
+ell.add(ellMesh);
+const gratMat = new THREE.LineBasicMaterial({ color: 0xffc83d, transparent: true, opacity: .35, depthWrite: false });
+{
+  const pts = [];
+  for (let lat = -60; lat <= 60; lat += 30) for (let lon = 0; lon < 360; lon += 3) pts.push(dirOf(lon, lat), dirOf(lon + 3, lat));
+  for (let lon = 0; lon < 180; lon += 30) for (let t = 0; t < 360; t += 3) {
+    const f = a => new THREE.Vector3(Math.cos(a * D2R) * Math.sin(lon * D2R), Math.sin(a * D2R), Math.cos(a * D2R) * Math.cos(lon * D2R));
+    pts.push(f(t), f(t + 3));
+  }
+  const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), gratMat); l.renderOrder = 3; ell.add(l);
+}
+ell.scale.set(1, K, 1);
+
+// center markers (always on top)
+const top = o => { o.renderOrder = 10; o.material.depthTest = false; o.material.transparent = true; return o; };
+const geoDot = top(new THREE.Mesh(new THREE.SphereGeometry(.03, 24, 16), new THREE.MeshBasicMaterial({ color: 0x2de1c2 })));
+const datDot = top(new THREE.Mesh(new THREE.SphereGeometry(.04, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffc83d })));
+const datRing = top(new THREE.Mesh(new THREE.RingGeometry(.055, .07, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })));
+const linkG = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+const link = top(new THREE.Line(linkG, new THREE.LineBasicMaterial({ color: 0xff4d6d })));
+scene.add(geoDot, datDot, datRing, link);
+
+// ---------------- state ----------------
+let E = 14000;
+const cm = new THREE.Vector3();             // datum center offset in real meters
+const MAXM = 260;
+const vis = () => cm.clone().multiplyScalar(E / A);   // visual offset
+let cam = { az: -40 * D2R, el: 15 * D2R, dist: 4.7 };
+let anim = null, tour = null, picked = 'wgs';
+const setM = v => { cm.copy(v); if (cm.length() > MAXM) cm.setLength(MAXM); };
+
+// ---------------- UI ----------------
+$('rowGeo').insertAdjacentHTML('beforeend', GEO.map(d => `<button id="p-${d.id}">${esc(d.short)}</button>`).join(''));
+$('rowLoc').insertAdjacentHTML('beforeend', LOCAL.map(d => `<button id="p-${d.id}">${esc(d.short)}</button>`).join('') + `<button class="tool" id="tTour">▶ Tour</button>`);
+ALL.forEach(d => $('p-' + d.id).addEventListener('click', () => { stopTour(); goTo(d); }));
+$('tTour').addEventListener('click', () => tour ? stopTour() : startTour());
+
+const regions = [{ name: 'Whole Earth', all: true }, ...LOCAL.map(L => ({ name: L.region, n: dirOf(L.lon, L.lat), cap: L.cap, id: L.id }))];
+$('fit').innerHTML = regions.map((r, i) => `<div class="f" id="f${i}"><span>${esc(r.name)}</span><i><s></s></i><em></em></div>`).join('');
+
+let shown = null;
+function showDatum(d, kind) {
+  const key = (d ? d.id : '-') + kind; if (key === shown) return; shown = key;
+  $('dPill').className = 'pill ' + (kind === 'geo' ? 'geo' : kind === 'loc' ? 'loc' : 'cus');
+  $('dPill').textContent = kind === 'geo' ? 'Geocentric datum' : kind === 'loc' ? 'Local datum · historic' : 'Custom datum';
+  ALL.forEach(x => $('p-' + x.id).classList.toggle('on', kind !== 'cus' && !!d && x.id === d.id));
+  $('dNext').innerHTML = '';
+  if (kind === 'cus') {
+    $('dName').textContent = 'Not a standard datum';
+    $('dDesc').textContent = `Closest: ${d.name}. Keep dragging until the ellipsoid hugs a region.`;
+    $('dParams').innerHTML = ''; $('dGcs').innerHTML = ''; $('gTitle').hidden = true; return;
+  }
+  $('gTitle').hidden = false;
+  $('dName').textContent = d.name; $('dDesc').textContent = d.desc;
+  const rows = kind === 'geo'
+    ? [['Ellipsoid', d.ell], ['Inverse flattening', d.f], ['Center', 'Earth\'s center of mass'], ['Frame', d.frame], ['EPSG', d.epsg], ['Area of use', d.region]]
+    : [['Ellipsoid', d.ell], ['Inverse flattening', d.f], ['ΔX, ΔY, ΔZ to WGS 84', d.dxyz + ' m'], ['EPSG', d.epsg], ['Favors', d.region]];
+  $('dParams').innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+  $('dGcs').innerHTML = d.gcs.map(([n, sub, proj]) => `<div class="g" style="margin-bottom:8px"><b>${esc(n)}</b> <span>${esc(sub)}</span><ul>${proj.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>`).join('');
+  if (kind === 'loc') {
+    const nx = byId(d.next);
+    $('dNext').innerHTML = `<button id="goNext">Replaced by ${esc(nx.name)} →</button>`;
+    $('goNext').addEventListener('click', () => { stopTour(); goTo(nx); });
+  }
+}
+function classify() {
+  if (cm.length() < 8) return showDatum(GEO.find(g => g.id === picked) || GEO[0], 'geo');
+  let best = null, bd = 1e9;
+  for (const L of LOCAL) { const dd = cm.distanceTo(L.cm); if (dd < bd) { bd = dd; best = L; } }
+  showDatum(best, bd < Math.max(10, 0.3 * best.cm.length()) ? 'loc' : 'cus');
+}
+function updateFit() {
+  const acc = regions.map(() => [0, 0]);
+  for (const s of samples) {
+    const m = s.N - cm.dot(s.d);
+    acc[0][0] += m * m * s.w; acc[0][1] += s.w;
+    for (let i = 1; i < regions.length; i++) if (s.d.dot(regions[i].n) > Math.cos(regions[i].cap * D2R)) { acc[i][0] += m * m * s.w; acc[i][1] += s.w; }
+  }
+  const hiId = shown && shown.endsWith('loc') ? shown.slice(0, -3) : null;
+  acc.forEach(([s2, w], i) => {
+    const rms = Math.sqrt(s2 / Math.max(w, 1e-9)), score = Math.max(0.02, Math.min(1, 1 - rms / 60));
+    const el = $('f' + i), bar = el.querySelector('s');
+    bar.style.width = (score * 100).toFixed(0) + '%';
+    bar.style.background = rms < 12 ? 'var(--teal)' : rms < 30 ? 'var(--gold)' : 'var(--red)';
+    el.querySelector('em').textContent = '±' + rms.toFixed(0) + ' m';
+    el.classList.toggle('hi', i === 0 ? cm.length() < 8 : regions[i].id === hiId);
+  });
+}
+
+// view controls
+const sliders = [
+  ['sE', 'oE', v => { E = +v; U.ea.value = E / A; U.mpu.value = E > 0 ? A / E : 0; buildGeoid(E); $('note').textContent = `EGM96 geoid · heights and shifts exaggerated ×${E.toLocaleString('en-US')}`; return '×' + (E / 1000).toFixed(1) + 'k'; }],
+  ['sG', 'oG', v => { U.gOp.value = v / 100; geoidMat.depthWrite = v > 98; return v + '%'; }],
+  ['sY', 'oY', v => { U.yOp.value = v / 100; gratMat.opacity = .12 + .6 * v / 100; return v + '%'; }],
+  ['sP', 'oP', v => { U.pal.value = v / 100; return v + '%'; }],
+  ['sL', 'oL', v => { U.line.value = +v; return v + ' px'; }],
+  ['sO', 'oO', v => { U.rimW.value = +v; return (+v).toFixed(1); }],
+];
+for (const [s, o, f] of sliders) { const run = () => $(o).textContent = f($(s).value); $(s).addEventListener('input', run); run(); }
+$('mode').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  U.mode.value = +b.dataset.m;
+  $('mode').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  $('legFit').hidden = U.mode.value !== 1; $('legH').hidden = U.mode.value !== 2;
+});
+$('onEll').addEventListener('change', e => { U.onEll.value = e.target.checked ? 1 : 0; });
+
+// ---------------- motion ----------------
+const ease = x => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+const angDiff = (a, b) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return d; };
+function goTo(d, dur = 1.6) {
+  const isLoc = !!d.cm; if (!isLoc) picked = d.id;
+  const c0 = cm.clone(), c1 = isLoc ? d.cm.clone() : new THREE.Vector3();
+  const a0 = cam.az, a1 = a0 + angDiff(a0, (d.lon + (isLoc ? 80 : 0)) * D2R);
+  const e0 = cam.el, e1 = Math.max(-35, Math.min(35, d.lat * (isLoc ? 0.4 : 0.6))) * D2R;
+  shown = null;
+  anim = { t0: performance.now(), dur: dur * 1000, f: t => { const k = ease(t); setM(c0.clone().lerp(c1, k)); cam.az = a0 + (a1 - a0) * k; cam.el = e0 + (e1 - e0) * k; } };
+}
+function startTour() {
+  const seq = [];
+  LOCAL.forEach(L => { seq.push(L); seq.push(byId(L.next)); });
+  let i = 0; $('tTour').classList.add('on'); $('tTour').textContent = '■ Stop';
+  const step = () => { const d = seq[i % seq.length]; goTo(d, 1.8); i++; tour = setTimeout(step, d.cm ? 4200 : 3400); };
+  step();
+}
+function stopTour() { clearTimeout(tour); tour = null; $('tTour').classList.remove('on'); $('tTour').textContent = '▶ Tour'; }
+
+// ---------------- pointer ----------------
+const cv = renderer.domElement;
+let drag = null;
+const ndc = e => { const r = cv.getBoundingClientRect(); return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); };
+function screenOf(v) { const p = v.clone().project(camera), r = cv.getBoundingClientRect(); return [(p.x + 1) / 2 * r.width, (1 - p.y) / 2 * r.height]; }
+const nearDot = e => { const r = cv.getBoundingClientRect(), [sx, sy] = screenOf(vis()); return Math.hypot(e.clientX - r.left - sx, e.clientY - r.top - sy) < 34; };
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId); stopTour(); anim = null;
+  drag = nearDot(e) && E > 0 ? { mode: 'datum', plane: new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), vis()) }
+                     : { mode: 'orbit', x: e.clientX, y: e.clientY };
+  cv.style.cursor = drag.mode === 'datum' ? 'move' : 'grabbing';
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag) { cv.style.cursor = nearDot(e) ? 'move' : ''; return; }
+  if (drag.mode === 'orbit') {
+    cam.az -= (e.clientX - drag.x) * 0.006; cam.el = Math.max(-1.3, Math.min(1.3, cam.el + (e.clientY - drag.y) * 0.006));
+    drag.x = e.clientX; drag.y = e.clientY;
+  } else {
+    const rc = new THREE.Raycaster(); rc.setFromCamera(ndc(e), camera);
+    const hit = new THREE.Vector3(); if (rc.ray.intersectPlane(drag.plane, hit)) setM(hit.multiplyScalar(A / E));
+  }
+});
+const end = () => {
+  if (drag?.mode === 'datum') {
+    if (cm.length() < 15) goTo(GEO.find(g => g.id === picked) || GEO[0], .5);
+    else { const L = LOCAL.find(L => cm.distanceTo(L.cm) < Math.max(15, 0.4 * L.cm.length())); if (L) { const c0 = cm.clone(); anim = { t0: performance.now(), dur: 450, f: t => setM(c0.clone().lerp(L.cm, ease(t))) }; } }
+  }
+  drag = null; cv.style.cursor = '';
+};
+cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.max(3, Math.min(10, cam.dist * (1 + e.deltaY * 0.001))); }, { passive: false });
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const i = ALL.findIndex(d => $('p-' + d.id).classList.contains('on'));
+  if (e.key === 'ArrowRight') { stopTour(); goTo(ALL[(i + 1) % ALL.length]); }
+  if (e.key === 'ArrowLeft') { stopTour(); goTo(ALL[(i - 1 + ALL.length) % ALL.length]); }
+  if (e.key === ' ') { e.preventDefault(); tour ? stopTour() : startTour(); }
+});
+
+// ---------------- loop ----------------
+function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+const ro = new ResizeObserver(resize); ro.observe(view); resize();
+let lastKey = null;
+function frame(now) {
+  if (anim) { const t = Math.min(1, (now - anim.t0) / anim.dur); anim.f(t); if (t >= 1) anim = null; }
+  camera.position.set(cam.dist * Math.cos(cam.el) * Math.sin(cam.az), cam.dist * Math.sin(cam.el), cam.dist * Math.cos(cam.el) * Math.cos(cam.az));
+  camera.lookAt(0, 0, 0);
+  const v = vis();
+  ell.position.copy(v); datDot.position.copy(v); datRing.position.copy(v); datRing.quaternion.copy(camera.quaternion);
+  linkG.attributes.position.setXYZ(1, v.x, v.y, v.z); linkG.attributes.position.needsUpdate = true; link.visible = v.length() > .005;
+  U.c.value.copy(v);
+  renderer.render(scene, camera);
+  const [gx, gy] = screenOf(new THREE.Vector3()), [dx, dy] = screenOf(v), sep = Math.hypot(dx - gx, dy - gy) > 110;
+  Object.assign($('tagG').style, { left: gx + 'px', top: (sep ? gy : gy + 22) + 'px' });
+  Object.assign($('tagC').style, { left: dx + 'px', top: (sep ? dy : dy - 22) + 'px' });
+  const key = cm.toArray().map(x => x.toFixed(2)).join() + picked;
+  if (key !== lastKey) { lastKey = key; classify(); updateFit(); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
